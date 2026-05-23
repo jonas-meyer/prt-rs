@@ -1,0 +1,10 @@
+# Default location for the CityEngine PRT SDK, so `cargo build`/`run`/`test` work
+# without exporting CITYENGINE_SDK_DIR. The path is relative to this repo and
+# matches the gitignored `vendor/cesdk` install (see README).
+#
+# This is only a DEFAULT: an explicit `CITYENGINE_SDK_DIR` in your environment
+# takes precedence. If `vendor/cesdk` is absent (e.g. a fresh clone without the
+# SDK), the -sys build script detects the missing headers and skips the native
+# build, so `cargo check`/`clippy`/`doc` still work.
+[env]
+CITYENGINE_SDK_DIR = { value = "vendor/cesdk", relative = true }

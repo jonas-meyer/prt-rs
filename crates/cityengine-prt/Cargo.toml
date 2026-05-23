@@ -1,0 +1,17 @@
+[package]
+name = "cityengine-prt"
+description = "Safe, idiomatic Rust bindings for the Esri CityEngine PRT (Procedural Runtime) SDK."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+cityengine-prt-sys = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

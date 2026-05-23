@@ -1,0 +1,22 @@
+[package]
+name = "cityengine-prt-sys"
+description = "Low-level FFI bindings to a C ABI shim around the Esri CityEngine PRT (Procedural Runtime) C++ SDK."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+# Declares that this crate links a native library. Cargo enforces that at most
+# one crate in the dependency graph carries this `links` value, forwards this
+# crate's `rustc-link-search`/`rustc-link-lib` directives to dependents, and
+# exposes the build script's `metadata` to them as `DEP_CITYENGINE_PRT_*`.
+links = "cityengine_prt"
+
+[build-dependencies]
+cc = { workspace = true }
+
+[lints]
+workspace = true

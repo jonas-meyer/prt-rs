@@ -1,0 +1,30 @@
+[workspace]
+resolver = "3"
+members = ["crates/cityengine-prt-sys", "crates/cityengine-prt"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+repository = "https://github.com/jonas-meyer/prt-rs"
+authors = ["Jonas Meyer-Ohle <me@jonasmeyerohle.dev>"]
+keywords = ["cityengine", "prt", "procedural", "ffi", "bindings"]
+categories = ["external-ffi-bindings", "api-bindings"]
+
+[workspace.dependencies]
+# Internal: the safe wrapper depends on the -sys crate by path + version.
+cityengine-prt-sys = { path = "crates/cityengine-prt-sys", version = "=0.1.0" }
+# Build-time: compile the C++ shim.
+cc = "1.2"
+# Runtime: ergonomic error enums in the safe layer.
+thiserror = "2.0"
+
+# Lints are defined once here and opted into per crate via `[lints] workspace = true`.
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+# `priority = -1` lets the specific lints below override the group.
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"

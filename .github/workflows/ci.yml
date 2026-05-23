@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Fast feedback without the SDK: fmt, clippy/check (type-check only, no
+  # linking) and doc all succeed because the -sys build script skips the native
+  # build when the SDK is absent.
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Check
+        run: cargo check --workspace --all-targets
+
+      - name: Docs
+        run: cargo doc --workspace --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  # Full native build + runtime smoke test: downloads the CityEngine SDK,
+  # compiles the C++ shim, links PRT, and runs the example against a sample .rpk.
+  build:
+    runs-on: ubuntu-latest
+    env:
+      CESDK_VERSION: "3.3.11669"
+      CESDK_CLASSIFIER: rhel8-gcc112-x86_64-rel-opt
+      # Overrides the .cargo/config.toml default (an explicit env var wins).
+      CITYENGINE_SDK_DIR: ${{ github.workspace }}/.cesdk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Cache CityEngine SDK
+        id: cache-sdk
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.cesdk
+          key: cesdk-${{ env.CESDK_VERSION }}-${{ env.CESDK_CLASSIFIER }}
+
+      - name: Download CityEngine SDK
+        if: steps.cache-sdk.outputs.cache-hit != 'true'
+        run: |
+          url="https://github.com/Esri/cityengine-sdk/releases/download/${CESDK_VERSION}/esri_ce_sdk-${CESDK_VERSION}-${CESDK_CLASSIFIER}.zip"
+          curl -fsSL "$url" -o /tmp/cesdk.zip
+          mkdir -p "$CITYENGINE_SDK_DIR"
+          unzip -q /tmp/cesdk.zip -d "$CITYENGINE_SDK_DIR"
+
+      - name: Build (compile shim + link PRT, all targets)
+        run: cargo build --workspace --all-targets
+
+      - name: Test
+        run: cargo test --workspace
+
+      - name: Smoke test (run the example against a sample .rpk)
+        run: |
+          curl -fsSL "https://github.com/Esri/cityengine-sdk/releases/latest/download/esri_ce_sdk-example_data-v3.zip" -o /tmp/example_data.zip
+          mkdir -p /tmp/example_data
+          unzip -q /tmp/example_data.zip -d /tmp/example_data
+          cargo run -p cityengine-prt --example info -- "$CITYENGINE_SDK_DIR/lib" /tmp/example_data/data/candler.rpk
