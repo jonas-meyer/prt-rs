@@ -22,8 +22,9 @@ C++ engine behind CityEngine and PyPRT.
 # No SDK needed: type-check, lint, docs.
 cargo check --workspace --all-targets
 
-# With the SDK present, run the example against an .rpk:
-cargo run -p cityengine-prt --example info -- vendor/cesdk/lib path/to/Building.rpk
+# With the SDK present, run the examples against an .rpk:
+cargo run -p cityengine-prt --example info     -- vendor/cesdk/lib path/to/Building.rpk
+cargo run -p cityengine-prt --example generate -- vendor/cesdk/lib path/to/Building.rpk out.glb
 ```
 
 When the SDK is absent the native build is skipped, so `check`/`clippy`/`doc` work;
@@ -32,15 +33,21 @@ linking anything that calls PRT needs the SDK.
 ## Usage
 
 ```rust,ignore
-use cityengine_prt::{ConsoleLogHandler, LogLevel, Session, set_log_level};
+use cityengine_prt::{
+    Attributes, ConsoleLogHandler, InitialShape, LogLevel, OutputFormat, Session, Shape,
+    set_log_level,
+};
 
 let _log = ConsoleLogHandler::new()?;
 set_log_level(LogLevel::Info);
 println!("PRT {}", cityengine_prt::version()?);
 
 let session = Session::builder().extension_path("vendor/cesdk/lib").build()?;
-
 let rpk = session.resolve_map_from_path("vendor/example_data/data/candler.rpk")?;
-let cgb_key = rpk.find_cgb_key()?;
-println!("rule file: {}", rpk.get_string(&cgb_key)?);
+
+// Generate a model from a lot polygon plus rule attributes, as a GLB blob.
+let lot = InitialShape::polygon([0.0, 0.0, 0.0, 0.0, 0.0, 100.0, 100.0, 0.0, 100.0, 100.0, 0.0, 0.0]);
+let shape = Shape::new(lot, Attributes::new().seed(555));
+let glb = session.generate(&rpk, &[shape], OutputFormat::Glb)?;
+std::fs::write("out.glb", &glb)?;
 ```

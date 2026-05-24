@@ -1,6 +1,7 @@
 //! The PRT session: initialization, configuration, and (eventually) generation.
 
 use crate::error::{Error, Result};
+use crate::generate::{OutputFormat, Shape};
 use crate::log::LogLevel;
 use crate::resolve_map::ResolveMap;
 use crate::util;
@@ -14,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 /// Builder for a [`Session`].
 #[derive(Debug, Default, Clone)]
+#[must_use]
 pub struct SessionBuilder {
     extension_paths: Vec<PathBuf>,
     log_level: Option<LogLevel>,
@@ -21,21 +23,18 @@ pub struct SessionBuilder {
 
 impl SessionBuilder {
     /// Start a new builder with no extension paths and the default log level.
-    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Add a directory PRT scans for extension/codec libraries (encoders,
     /// decoders, …). This is typically the SDK's extension directory.
-    #[must_use]
     pub fn extension_path(mut self, path: impl Into<PathBuf>) -> Self {
         self.extension_paths.push(path.into());
         self
     }
 
     /// Add several extension directories at once.
-    #[must_use]
     pub fn extension_paths<I, P>(mut self, paths: I) -> Self
     where
         I: IntoIterator<Item = P>,
@@ -47,7 +46,6 @@ impl SessionBuilder {
     }
 
     /// Set the initial global log level (defaults to [`LogLevel::Info`]).
-    #[must_use]
     pub fn log_level(mut self, level: LogLevel) -> Self {
         self.log_level = Some(level);
         self
@@ -93,7 +91,6 @@ pub struct Session {
 
 impl Session {
     /// Begin configuring a new session.
-    #[must_use]
     pub fn builder() -> SessionBuilder {
         SessionBuilder::new()
     }
@@ -111,27 +108,17 @@ impl Session {
         ResolveMap::from_path(self, path.as_ref())
     }
 
-    /// Generate models from a Rule Package (via its [`ResolveMap`]).
-    ///
-    /// Not implemented in this foundation release; returns
-    /// [`Error::Unimplemented`]. Implementing it means extending the C ABI shim
-    /// with the `prt::generate` pipeline, like the SDK's `prt4cmd` example:
-    ///
-    /// 1. create a `prt::CacheObject`;
-    /// 2. find the rule file: `cgb_key = resolve_map.find_cgb_key()`, then
-    ///    `cgb_uri = resolve_map.get_string(&cgb_key)`;
-    /// 3. `createRuleFileInfo(cgb_uri, cache)` and scan for the zero-parameter
-    ///    `@StartRule` entry;
-    /// 4. `InitialShapeBuilder::set_geometry(...)` + `set_attributes(cgb_key,
-    ///    start_rule, ...)`;
-    /// 5. build encoder-option `AttributeMap`s and validate them via
-    ///    `createEncoderInfo(id).createValidatedOptionsAndStates(...)`;
-    /// 6. `FileOutputCallbacks::create(output_dir)` (or a custom in-memory
-    ///    callback subclassing `prt::SimpleOutputCallbacks`);
-    /// 7. `prt::generate(initial_shapes, …, encoders, encoder_opts, callbacks,
-    ///    cache, …)`.
-    pub fn generate(&self, _resolve_map: &ResolveMap<'_>) -> Result<()> {
-        Err(Error::Unimplemented("Session::generate"))
+    /// Generate models from `shapes` (geometry plus rule attributes) using the
+    /// rules in `resolve_map`, encoded in `format`. For [`OutputFormat::Glb`] the
+    /// result is a single self-contained GLB blob (geometry, normals, UVs,
+    /// materials and embedded textures), ready for a glTF loader such as Bevy's.
+    pub fn generate(
+        &self,
+        resolve_map: &ResolveMap<'_>,
+        shapes: &[Shape],
+        format: OutputFormat,
+    ) -> Result<Vec<u8>> {
+        crate::generate::run(self.raw.as_ptr(), resolve_map.as_raw(), shapes, format)
     }
 }
 

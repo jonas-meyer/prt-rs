@@ -36,10 +36,9 @@ pub enum Error {
     #[error("path or string is not valid for the PRT API (non-UTF-8 or interior NUL byte)")]
     InvalidString,
 
-    /// Functionality that is declared but not yet implemented in this
-    /// foundation release.
-    #[error("not implemented yet: {0}")]
-    Unimplemented(&'static str),
+    /// A caller argument was invalid (for example, no shapes to generate).
+    #[error("invalid input: {0}")]
+    InvalidInput(&'static str),
 }
 
 impl Error {

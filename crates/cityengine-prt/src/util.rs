@@ -64,3 +64,16 @@ pub(crate) fn take_string_checked(ptr: *mut c_char, status: i32) -> Result<Strin
     Error::check(status)?;
     value
 }
+
+/// Take ownership of a byte buffer returned by the shim: copy it into a `Vec<u8>`
+/// and free the original with `prt_bytes_free`.
+pub(crate) fn take_bytes(ptr: *mut u8, len: usize) -> Vec<u8> {
+    if ptr.is_null() {
+        return Vec::new();
+    }
+    // SAFETY: `ptr` points to `len` bytes produced by the shim.
+    let bytes = unsafe { core::slice::from_raw_parts(ptr, len) }.to_vec();
+    // SAFETY: `ptr` came from the shim's allocator and is freed exactly once here.
+    unsafe { sys::prt_bytes_free(ptr) };
+    bytes
+}

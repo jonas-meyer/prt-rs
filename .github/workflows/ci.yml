@@ -35,8 +35,8 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
 
-  # Full native build + runtime smoke test: downloads the CityEngine SDK,
-  # compiles the C++ shim, links PRT, and runs the example against a sample .rpk.
+  # Full native build + end-to-end run: downloads the CityEngine SDK, compiles the
+  # C++ shim, links PRT, and runs the examples against a sample .rpk.
   build:
     runs-on: ubuntu-latest
     env:
@@ -70,9 +70,12 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
-      - name: Smoke test (run the example against a sample .rpk)
+      - name: Run the examples end-to-end against a sample .rpk
         run: |
           curl -fsSL "https://github.com/Esri/cityengine-sdk/releases/latest/download/esri_ce_sdk-example_data-v3.zip" -o /tmp/example_data.zip
           mkdir -p /tmp/example_data
           unzip -q /tmp/example_data.zip -d /tmp/example_data
-          cargo run -p cityengine-prt --example info -- "$CITYENGINE_SDK_DIR/lib" /tmp/example_data/data/candler.rpk
+          rpk=/tmp/example_data/data/candler.rpk
+          cargo run -p cityengine-prt --example info -- "$CITYENGINE_SDK_DIR/lib" "$rpk"
+          cargo run -p cityengine-prt --example generate -- "$CITYENGINE_SDK_DIR/lib" "$rpk" /tmp/out.glb
+          test "$(head -c 4 /tmp/out.glb)" = "glTF"

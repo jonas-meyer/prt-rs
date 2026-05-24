@@ -61,6 +61,11 @@ impl<'a> ResolveMap<'a> {
         };
         util::take_string_checked(ptr, status)
     }
+
+    /// Raw handle for the `-sys` generate call (crate-internal).
+    pub(crate) fn as_raw(&self) -> *const sys::PrtResolveMap {
+        self.raw.as_ptr().cast_const()
+    }
 }
 
 impl Drop for ResolveMap<'_> {

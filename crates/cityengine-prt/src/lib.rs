@@ -11,10 +11,9 @@
 //!
 //! ## Status
 //!
-//! Experimental, and intentionally a *foundation*: session/init, version and
-//! status reporting, console logging, and Rule-Package ([`ResolveMap`]) loading
-//! are implemented. Model generation ([`Session::generate`]) is stubbed with a
-//! documented roadmap (see its docs).
+//! Experimental. Implemented: session/init, version and status reporting,
+//! console logging, Rule-Package ([`ResolveMap`]) loading, and model generation
+//! ([`Session::generate`]) to a self-contained GLB blob.
 //!
 //! ## Native dependency
 //!
@@ -26,29 +25,35 @@
 //! ## Example
 //!
 //! ```ignore
-//! use cityengine_prt::{ConsoleLogHandler, LogLevel, Session, set_log_level};
+//! use cityengine_prt::{
+//!     Attributes, ConsoleLogHandler, InitialShape, LogLevel, OutputFormat, Session, Shape,
+//!     set_log_level,
+//! };
 //!
 //! let _log = ConsoleLogHandler::new()?;
 //! set_log_level(LogLevel::Info);
 //! println!("PRT {}", cityengine_prt::version()?);
 //!
-//! let session = Session::builder()
-//!     .extension_path("/opt/cesdk/lib")
-//!     .build()?;
-//!
+//! let session = Session::builder().extension_path("/opt/cesdk/lib").build()?;
 //! let rpk = session.resolve_map_from_path("/data/Building.rpk")?;
-//! let cgb_key = rpk.find_cgb_key()?;
-//! println!("rule file: {}", rpk.get_string(&cgb_key)?);
-//! # Ok::<(), cityengine_prt::Error>(())
+//!
+//! // Generate a model from a lot polygon plus rule attributes, as a GLB blob.
+//! let lot = InitialShape::polygon([0.0, 0.0, 0.0, 0.0, 0.0, 100.0, 100.0, 0.0, 100.0, 100.0, 0.0, 0.0]);
+//! let shape = Shape::new(lot, Attributes::new().seed(555));
+//! let glb = session.generate(&rpk, &[shape], OutputFormat::Glb)?;
+//! std::fs::write("out.glb", &glb)?;
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
 mod error;
+mod generate;
 mod log;
 mod resolve_map;
 mod session;
 mod util;
 
 pub use error::{Error, Result};
+pub use generate::{Attributes, InitialShape, OutputFormat, Shape};
 pub use log::{ConsoleLogHandler, LogLevel, set_log_level};
 pub use resolve_map::ResolveMap;
 pub use session::{Session, SessionBuilder};

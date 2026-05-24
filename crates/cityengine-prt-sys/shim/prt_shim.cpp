@@ -5,7 +5,10 @@
 #include "prt_shim.h"
 
 #include <prt/API.h>
-#include <prt/ResolveMap.h> // not pulled in by API.h, but we call its methods
+#include <prt/AttributeMap.h>          // not pulled in by API.h
+#include <prt/Cache.h>                 // not pulled in by API.h
+#include <prt/MemoryOutputCallbacks.h> // not pulled in by API.h
+#include <prt/ResolveMap.h>            // not pulled in by API.h
 #include <prt/StringUtils.h>
 
 #include <cstdint>
@@ -23,9 +26,9 @@ thread_local std::string g_last_error;
 
 void set_last_error(const char *msg) { g_last_error = (msg != nullptr) ? msg : ""; }
 
-// RAII for PRT's create()/destroy() contract (cf. prt4cmd's ObjectPtr and
-// prust's PRTObjectDestroyer). The wrapper structs own these, so cleanup is
-// automatic and the create functions stay exception-safe.
+// RAII for PRT's create()/destroy() contract (cf. prt4cmd's ObjectPtr). The
+// wrapper structs own these, so cleanup is automatic and the create functions
+// stay exception-safe.
 struct PrtDeleter {
     void operator()(const prt::Object *p) const noexcept {
         if (p != nullptr) {
@@ -97,6 +100,25 @@ char *dup_cstr(const char *s) {
     return out;
 }
 
+// First zero-parameter rule annotated @StartRule, or empty if none found.
+std::wstring find_start_rule(const prt::RuleFileInfo *rfi) {
+    if (rfi == nullptr) {
+        return {};
+    }
+    for (size_t ri = 0; ri < rfi->getNumRules(); ++ri) {
+        const prt::RuleFileInfo::Entry *rule = rfi->getRule(ri);
+        if (rule->getNumParameters() != 0) {
+            continue;
+        }
+        for (size_t ai = 0; ai < rule->getNumAnnotations(); ++ai) {
+            if (std::wcscmp(rule->getAnnotation(ai)->getName(), L"@StartRule") == 0) {
+                return rule->getName();
+            }
+        }
+    }
+    return {};
+}
+
 } // namespace
 
 struct PrtSession {
@@ -109,6 +131,14 @@ struct PrtLogHandler {
 
 struct PrtResolveMap {
     ResolveMapPtr map;
+};
+
+struct PrtAttributeMapBuilder {
+    std::unique_ptr<prt::AttributeMapBuilder, PrtDeleter> builder;
+};
+
+struct PrtAttributeMap {
+    std::unique_ptr<const prt::AttributeMap, PrtDeleter> map;
 };
 
 extern "C" {
@@ -330,6 +360,372 @@ char *prt_resolve_map_get_string(const PrtResolveMap *resolve_map, const char *k
             *out_status = PRT_SHIM_INTERNAL;
         }
         return nullptr;
+    }
+}
+
+PrtAttributeMapBuilder *prt_attribute_map_builder_create(int32_t *out_status) {
+    try {
+        std::unique_ptr<prt::AttributeMapBuilder, PrtDeleter> b(prt::AttributeMapBuilder::create());
+        if (!b) {
+            set_last_error("prt::AttributeMapBuilder::create returned null");
+            if (out_status != nullptr) {
+                *out_status = PRT_SHIM_INTERNAL;
+            }
+            return nullptr;
+        }
+        if (out_status != nullptr) {
+            *out_status = PRT_STATUS_OK;
+        }
+        return new PrtAttributeMapBuilder{std::move(b)};
+    } catch (const std::exception &e) {
+        set_last_error(e.what());
+        if (out_status != nullptr) {
+            *out_status = PRT_SHIM_INTERNAL;
+        }
+        return nullptr;
+    } catch (...) {
+        set_last_error("unknown C++ exception in prt_attribute_map_builder_create");
+        if (out_status != nullptr) {
+            *out_status = PRT_SHIM_INTERNAL;
+        }
+        return nullptr;
+    }
+}
+
+void prt_attribute_map_builder_destroy(PrtAttributeMapBuilder *builder) { delete builder; }
+
+void prt_amb_set_bool(PrtAttributeMapBuilder *b, const char *key, bool value) {
+    if (b == nullptr || !b->builder || key == nullptr) {
+        return;
+    }
+    try {
+        b->builder->setBool(to_wstring(key).c_str(), value);
+    } catch (...) {
+    }
+}
+
+void prt_amb_set_int(PrtAttributeMapBuilder *b, const char *key, int32_t value) {
+    if (b == nullptr || !b->builder || key == nullptr) {
+        return;
+    }
+    try {
+        b->builder->setInt(to_wstring(key).c_str(), value);
+    } catch (...) {
+    }
+}
+
+void prt_amb_set_float(PrtAttributeMapBuilder *b, const char *key, double value) {
+    if (b == nullptr || !b->builder || key == nullptr) {
+        return;
+    }
+    try {
+        b->builder->setFloat(to_wstring(key).c_str(), value);
+    } catch (...) {
+    }
+}
+
+void prt_amb_set_string(PrtAttributeMapBuilder *b, const char *key, const char *value) {
+    if (b == nullptr || !b->builder || key == nullptr || value == nullptr) {
+        return;
+    }
+    try {
+        b->builder->setString(to_wstring(key).c_str(), to_wstring(value).c_str());
+    } catch (...) {
+    }
+}
+
+void prt_amb_set_bool_array(PrtAttributeMapBuilder *b, const char *key, const bool *values,
+                            size_t count) {
+    if (b == nullptr || !b->builder || key == nullptr || (values == nullptr && count > 0)) {
+        return;
+    }
+    try {
+        b->builder->setBoolArray(to_wstring(key).c_str(), values, count);
+    } catch (...) {
+    }
+}
+
+void prt_amb_set_int_array(PrtAttributeMapBuilder *b, const char *key, const int32_t *values,
+                           size_t count) {
+    if (b == nullptr || !b->builder || key == nullptr || (values == nullptr && count > 0)) {
+        return;
+    }
+    try {
+        b->builder->setIntArray(to_wstring(key).c_str(), values, count);
+    } catch (...) {
+    }
+}
+
+void prt_amb_set_float_array(PrtAttributeMapBuilder *b, const char *key, const double *values,
+                             size_t count) {
+    if (b == nullptr || !b->builder || key == nullptr || (values == nullptr && count > 0)) {
+        return;
+    }
+    try {
+        b->builder->setFloatArray(to_wstring(key).c_str(), values, count);
+    } catch (...) {
+    }
+}
+
+void prt_amb_set_string_array(PrtAttributeMapBuilder *b, const char *key,
+                              const char *const *values, size_t count) {
+    if (b == nullptr || !b->builder || key == nullptr || (values == nullptr && count > 0)) {
+        return;
+    }
+    try {
+        std::vector<std::wstring> wvals;
+        wvals.reserve(count);
+        std::vector<const wchar_t *> wptrs;
+        wptrs.reserve(count);
+        for (size_t i = 0; i < count; ++i) {
+            wvals.emplace_back(to_wstring(values[i]));
+            wptrs.push_back(wvals.back().c_str());
+        }
+        b->builder->setStringArray(to_wstring(key).c_str(), wptrs.data(), count);
+    } catch (...) {
+    }
+}
+
+PrtAttributeMap *prt_attribute_map_build(PrtAttributeMapBuilder *b, int32_t *out_status) {
+    try {
+        if (b == nullptr || !b->builder) {
+            set_last_error("null attribute map builder");
+            if (out_status != nullptr) {
+                *out_status = PRT_SHIM_INTERNAL;
+            }
+            return nullptr;
+        }
+        std::unique_ptr<const prt::AttributeMap, PrtDeleter> map(
+            b->builder->createAttributeMapAndReset());
+        if (!map) {
+            set_last_error("createAttributeMap returned null");
+            if (out_status != nullptr) {
+                *out_status = PRT_SHIM_INTERNAL;
+            }
+            return nullptr;
+        }
+        if (out_status != nullptr) {
+            *out_status = PRT_STATUS_OK;
+        }
+        return new PrtAttributeMap{std::move(map)};
+    } catch (const std::exception &e) {
+        set_last_error(e.what());
+        if (out_status != nullptr) {
+            *out_status = PRT_SHIM_INTERNAL;
+        }
+        return nullptr;
+    } catch (...) {
+        set_last_error("unknown C++ exception in prt_attribute_map_build");
+        if (out_status != nullptr) {
+            *out_status = PRT_SHIM_INTERNAL;
+        }
+        return nullptr;
+    }
+}
+
+void prt_attribute_map_destroy(PrtAttributeMap *map) { delete map; }
+
+void prt_bytes_free(uint8_t *bytes) { std::free(bytes); }
+
+void prt_generate(PrtSession *session, const PrtResolveMap *resolve_map, const PrtShape *shapes,
+                  size_t shape_count, const char *encoder_id, uint8_t **out_bytes, size_t *out_len,
+                  int32_t *out_status) {
+    if (out_bytes != nullptr) {
+        *out_bytes = nullptr;
+    }
+    if (out_len != nullptr) {
+        *out_len = 0;
+    }
+    try {
+        if (session == nullptr || resolve_map == nullptr || !resolve_map->map ||
+            (shapes == nullptr && shape_count > 0) || encoder_id == nullptr) {
+            set_last_error("null argument to prt_generate");
+            if (out_status != nullptr) {
+                *out_status = PRT_SHIM_INTERNAL;
+            }
+            return;
+        }
+        const prt::ResolveMap *rm = resolve_map->map.get();
+        const std::wstring wEncoder = to_wstring(encoder_id);
+
+        std::unique_ptr<prt::CacheObject, PrtDeleter> cache(
+            prt::CacheObject::create(prt::CacheObject::CACHE_TYPE_DEFAULT));
+
+        prt::Status st = prt::STATUS_OK;
+        const wchar_t *cgbKey = rm->findCGBKey(&st);
+        if (cgbKey == nullptr) {
+            set_last_error("ResolveMap::findCGBKey returned null");
+            if (out_status != nullptr) {
+                *out_status = static_cast<int32_t>(st);
+            }
+            return;
+        }
+        const wchar_t *cgbURI = rm->getString(cgbKey, &st);
+        if (cgbURI == nullptr) {
+            set_last_error("CGB key did not resolve to a URI");
+            if (out_status != nullptr) {
+                *out_status = static_cast<int32_t>(st);
+            }
+            return;
+        }
+
+        std::unique_ptr<const prt::RuleFileInfo, PrtDeleter> rfi(
+            prt::createRuleFileInfo(cgbURI, cache.get(), &st));
+        const std::wstring autoStartRule = find_start_rule(rfi.get());
+
+        std::unique_ptr<prt::InitialShapeBuilder, PrtDeleter> isb(
+            prt::InitialShapeBuilder::create());
+        std::unique_ptr<prt::AttributeMapBuilder, PrtDeleter> emptyAttrsBuilder(
+            prt::AttributeMapBuilder::create());
+        if (!cache || !isb || !emptyAttrsBuilder) {
+            set_last_error("PRT object creation failed (is PRT initialized?)");
+            if (out_status != nullptr) {
+                *out_status = PRT_SHIM_INTERNAL;
+            }
+            return;
+        }
+        std::unique_ptr<const prt::AttributeMap, PrtDeleter> emptyAttrs(
+            emptyAttrsBuilder->createAttributeMap());
+
+        std::vector<std::unique_ptr<const prt::InitialShape, PrtDeleter>> shapeOwners;
+        std::vector<const prt::InitialShape *> initialShapes;
+        shapeOwners.reserve(shape_count);
+        initialShapes.reserve(shape_count);
+        for (size_t i = 0; i < shape_count; ++i) {
+            const PrtShape &s = shapes[i];
+            const prt::Status geoSt = isb->setGeometry(s.vertices, s.vertex_count, s.indices,
+                                                       s.index_count, s.face_counts, s.face_count);
+            if (geoSt != prt::STATUS_OK) {
+                set_last_error("InitialShapeBuilder::setGeometry failed (check vertices/faces)");
+                if (out_status != nullptr) {
+                    *out_status = static_cast<int32_t>(geoSt);
+                }
+                return;
+            }
+            const std::wstring startRule =
+                (s.start_rule != nullptr) ? to_wstring(s.start_rule) : autoStartRule;
+            if (startRule.empty()) {
+                set_last_error("no start rule: pass one or ensure the package has a @StartRule");
+                if (out_status != nullptr) {
+                    *out_status = PRT_SHIM_INTERNAL;
+                }
+                return;
+            }
+            const std::wstring name = (s.name != nullptr) ? to_wstring(s.name) : L"shape";
+            const prt::AttributeMap *attrs =
+                (s.attributes != nullptr) ? s.attributes->map.get() : emptyAttrs.get();
+            const prt::Status setSt =
+                isb->setAttributes(cgbKey, startRule.c_str(), s.seed, name.c_str(), attrs, rm);
+            if (setSt != prt::STATUS_OK) {
+                set_last_error("InitialShapeBuilder::setAttributes failed");
+                if (out_status != nullptr) {
+                    *out_status = static_cast<int32_t>(setSt);
+                }
+                return;
+            }
+            const prt::InitialShape *shape = isb->createInitialShapeAndReset(&st);
+            if (shape == nullptr) {
+                set_last_error("createInitialShape failed");
+                if (out_status != nullptr) {
+                    *out_status = static_cast<int32_t>(st);
+                }
+                return;
+            }
+            shapeOwners.emplace_back(shape);
+            initialShapes.push_back(shape);
+        }
+
+        std::unique_ptr<const prt::EncoderInfo, PrtDeleter> encInfo(
+            prt::createEncoderInfo(wEncoder.c_str()));
+        if (!encInfo) {
+            set_last_error("createEncoderInfo failed (unknown encoder id?)");
+            if (out_status != nullptr) {
+                *out_status = PRT_SHIM_INTERNAL;
+            }
+            return;
+        }
+        const prt::AttributeMap *validated = nullptr;
+        const prt::Status optSt = encInfo->createValidatedOptionsAndStates(nullptr, &validated);
+        if (optSt != prt::STATUS_OK || validated == nullptr) {
+            set_last_error("createValidatedOptionsAndStates failed");
+            if (out_status != nullptr) {
+                *out_status =
+                    (validated == nullptr) ? PRT_SHIM_INTERNAL : static_cast<int32_t>(optSt);
+            }
+            return;
+        }
+        std::unique_ptr<const prt::AttributeMap, PrtDeleter> validatedOpts(validated);
+
+        std::unique_ptr<prt::MemoryOutputCallbacks, PrtDeleter> moc(
+            prt::MemoryOutputCallbacks::create());
+        if (!moc) {
+            set_last_error("MemoryOutputCallbacks::create returned null");
+            if (out_status != nullptr) {
+                *out_status = PRT_SHIM_INTERNAL;
+            }
+            return;
+        }
+
+        const wchar_t *encoders[] = {wEncoder.c_str()};
+        const prt::AttributeMap *encoderOpts[] = {validatedOpts.get()};
+        const prt::Status genSt =
+            prt::generate(initialShapes.data(), initialShapes.size(), nullptr, encoders, 1,
+                          encoderOpts, moc.get(), cache.get(), nullptr);
+        if (out_status != nullptr) {
+            *out_status = static_cast<int32_t>(genSt);
+        }
+        if (genSt != prt::STATUS_OK) {
+            set_last_error("prt::generate failed");
+            return;
+        }
+
+        // Return the single block this encoder produced; error on zero or more
+        // than one so nothing is silently dropped.
+        const uint8_t *match = nullptr;
+        size_t matchSize = 0;
+        size_t matchCount = 0;
+        const size_t blockCount = moc->getNumBlocks();
+        for (size_t b = 0; b < blockCount; ++b) {
+            const wchar_t *eid = moc->getBlockEncoderId(b);
+            if (eid != nullptr && wEncoder == eid) {
+                match = moc->getBlock(b, &matchSize);
+                ++matchCount;
+            }
+        }
+        if (matchCount != 1 || match == nullptr) {
+            set_last_error(matchCount > 1
+                               ? "encoder produced multiple output blocks; generate fewer shapes"
+                               : "encoder produced no output block");
+            if (out_status != nullptr) {
+                *out_status = PRT_SHIM_INTERNAL;
+            }
+            return;
+        }
+        uint8_t *outbuf = static_cast<uint8_t *>(std::malloc(matchSize));
+        if (outbuf == nullptr) {
+            set_last_error("out of memory copying the output block");
+            if (out_status != nullptr) {
+                *out_status = PRT_SHIM_INTERNAL;
+            }
+            return;
+        }
+        std::memcpy(outbuf, match, matchSize);
+        if (out_bytes != nullptr) {
+            *out_bytes = outbuf;
+        }
+        if (out_len != nullptr) {
+            *out_len = matchSize;
+        }
+    } catch (const std::exception &e) {
+        set_last_error(e.what());
+        if (out_status != nullptr) {
+            *out_status = PRT_SHIM_INTERNAL;
+        }
+    } catch (...) {
+        set_last_error("unknown C++ exception in prt_generate");
+        if (out_status != nullptr) {
+            *out_status = PRT_SHIM_INTERNAL;
+        }
     }
 }
 

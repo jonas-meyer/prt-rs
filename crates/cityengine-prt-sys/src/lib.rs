@@ -53,6 +53,40 @@ opaque_handle! {
     /// Opaque handle to a PRT `ResolveMap`. Created by [`prt_resolve_map_create`].
     PrtResolveMap
 }
+opaque_handle! {
+    /// Opaque builder for a PRT `AttributeMap` (rule attributes and other inputs).
+    PrtAttributeMapBuilder
+}
+opaque_handle! {
+    /// Opaque handle to a built PRT `AttributeMap`. Created by [`prt_attribute_map_build`].
+    PrtAttributeMap
+}
+
+/// One initial shape for [`prt_generate`]: geometry (flat XYZ, CCW polygons)
+/// plus optional rule attributes and metadata. All pointers must outlive the call.
+#[repr(C)]
+pub struct PrtShape {
+    /// Flat XYZ vertex coordinates; `vertex_count` is `3 * number of vertices`.
+    pub vertices: *const f64,
+    /// Length of `vertices`.
+    pub vertex_count: usize,
+    /// Flat per-face vertex indices.
+    pub indices: *const u32,
+    /// Length of `indices`.
+    pub index_count: usize,
+    /// Vertex count of each face.
+    pub face_counts: *const u32,
+    /// Number of faces (length of `face_counts`).
+    pub face_count: usize,
+    /// Rule attributes from [`prt_attribute_map_build`], or null.
+    pub attributes: *const PrtAttributeMap,
+    /// Random seed.
+    pub seed: i32,
+    /// Shape name (NUL-terminated UTF-8), or null.
+    pub name: *const c_char,
+    /// Start rule (NUL-terminated UTF-8), or null to auto-detect `@StartRule`.
+    pub start_rule: *const c_char,
+}
 
 /// `prt::Status` value indicating success.
 pub const PRT_STATUS_OK: i32 = 0;
@@ -168,4 +202,136 @@ unsafe extern "C" {
         key: *const c_char,
         out_status: *mut i32,
     ) -> *mut c_char;
+
+    /// Create an attribute-map builder.
+    ///
+    /// # Safety
+    /// `out_status` must be null or point to a writable `i32`.
+    pub unsafe fn prt_attribute_map_builder_create(
+        out_status: *mut i32,
+    ) -> *mut PrtAttributeMapBuilder;
+
+    /// Destroy an attribute-map builder.
+    ///
+    /// # Safety
+    /// `builder` must be null or a valid handle that has not already been destroyed.
+    pub unsafe fn prt_attribute_map_builder_destroy(builder: *mut PrtAttributeMapBuilder);
+
+    /// Set a `bool` attribute on the builder.
+    ///
+    /// # Safety
+    /// `b` must be a valid builder and `key` a valid NUL-terminated UTF-8 string.
+    pub unsafe fn prt_amb_set_bool(b: *mut PrtAttributeMapBuilder, key: *const c_char, value: bool);
+
+    /// Set an `i32` attribute on the builder.
+    ///
+    /// # Safety
+    /// `b` must be a valid builder and `key` a valid NUL-terminated UTF-8 string.
+    pub unsafe fn prt_amb_set_int(b: *mut PrtAttributeMapBuilder, key: *const c_char, value: i32);
+
+    /// Set an `f64` attribute on the builder.
+    ///
+    /// # Safety
+    /// `b` must be a valid builder and `key` a valid NUL-terminated UTF-8 string.
+    pub unsafe fn prt_amb_set_float(b: *mut PrtAttributeMapBuilder, key: *const c_char, value: f64);
+
+    /// Set a string attribute on the builder.
+    ///
+    /// # Safety
+    /// `b` must be a valid builder; `key`/`value` valid NUL-terminated UTF-8 strings.
+    pub unsafe fn prt_amb_set_string(
+        b: *mut PrtAttributeMapBuilder,
+        key: *const c_char,
+        value: *const c_char,
+    );
+
+    /// Set a `bool` array attribute on the builder.
+    ///
+    /// # Safety
+    /// `b` must be a valid builder, `key` a valid NUL-terminated UTF-8 string, and
+    /// `values` must point to `count` readable `bool`s (or be null when `count` is 0).
+    pub unsafe fn prt_amb_set_bool_array(
+        b: *mut PrtAttributeMapBuilder,
+        key: *const c_char,
+        values: *const bool,
+        count: usize,
+    );
+
+    /// Set an `i32` array attribute on the builder.
+    ///
+    /// # Safety
+    /// As [`prt_amb_set_bool_array`], with `count` readable `i32`s.
+    pub unsafe fn prt_amb_set_int_array(
+        b: *mut PrtAttributeMapBuilder,
+        key: *const c_char,
+        values: *const i32,
+        count: usize,
+    );
+
+    /// Set an `f64` array attribute on the builder.
+    ///
+    /// # Safety
+    /// As [`prt_amb_set_bool_array`], with `count` readable `f64`s.
+    pub unsafe fn prt_amb_set_float_array(
+        b: *mut PrtAttributeMapBuilder,
+        key: *const c_char,
+        values: *const f64,
+        count: usize,
+    );
+
+    /// Set a string array attribute on the builder.
+    ///
+    /// # Safety
+    /// As [`prt_amb_set_bool_array`], with `count` valid NUL-terminated UTF-8 strings.
+    pub unsafe fn prt_amb_set_string_array(
+        b: *mut PrtAttributeMapBuilder,
+        key: *const c_char,
+        values: *const *const c_char,
+        count: usize,
+    );
+
+    /// Build an immutable `AttributeMap` and reset the builder. Null on failure.
+    ///
+    /// # Safety
+    /// `b` must be a valid builder; `out_status` null or a writable `i32`.
+    pub unsafe fn prt_attribute_map_build(
+        b: *mut PrtAttributeMapBuilder,
+        out_status: *mut i32,
+    ) -> *mut PrtAttributeMap;
+
+    /// Destroy a built attribute map.
+    ///
+    /// # Safety
+    /// `map` must be null or a valid handle that has not already been destroyed.
+    pub unsafe fn prt_attribute_map_destroy(map: *mut PrtAttributeMap);
+
+    /// Free a buffer returned by [`prt_generate`].
+    ///
+    /// # Safety
+    /// `bytes` must be null or a pointer returned by [`prt_generate`] that has
+    /// not already been freed.
+    pub unsafe fn prt_bytes_free(bytes: *mut u8);
+
+    /// Generate models from `shapes`, encode them with `encoder_id`, and return
+    /// the single output block.
+    ///
+    /// On success `*out_bytes`/`*out_len` hold a heap buffer to free with
+    /// [`prt_bytes_free`]; on failure they are null/0 and `*out_status` is set
+    /// (including when the encoder yields zero or more than one output block).
+    ///
+    /// # Safety
+    /// `session` and `resolve_map` must be valid handles. `shapes` must point to
+    /// `shape_count` valid [`PrtShape`]s, and `encoder_id` to a NUL-terminated
+    /// UTF-8 string, all outliving the call. `out_bytes`, `out_len`, `out_status`
+    /// must be null or point to writable storage.
+    pub unsafe fn prt_generate(
+        session: *mut PrtSession,
+        resolve_map: *const PrtResolveMap,
+        shapes: *const PrtShape,
+        shape_count: usize,
+        encoder_id: *const c_char,
+        out_bytes: *mut *mut u8,
+        out_len: *mut usize,
+        out_status: *mut i32,
+    );
 }
